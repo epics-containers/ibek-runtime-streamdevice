@@ -1,4 +1,6 @@
 version: 1
 vendor:
-  - src: '[^/]+\.(template|proto|protocol|db|req|ibek\.support\.yaml|pvi\.device\.yaml)$'
-    dest: config
+  - src: '[^/]+\.(ibek\.support\.yaml|pvi\.device\.yaml)'
+    dest: config/
+  - src: 'db/([^/]+\.(template|db|req|proto|protocol))'
+    dest: 'config/\1'
