@@ -29,14 +29,19 @@ references:
 | File | Role | Required |
 |---|---|---|
 | `*.ibek.support.yaml` | `ibek` support module: declares the `entity_models`, their parameters, and which DB/template files to instantiate | **yes** |
-| `*.proto` | StreamDevice protocol file(s) | typical |
-| `*.template` / `*.db` | EPICS database/template instantiated by the entity | typical |
-| `*.req` | autosave request file(s) | optional |
+| `db/*.proto`, `db/*.protocol` | StreamDevice protocol file(s) | typical |
+| `db/*.template` / `db/*.db` | EPICS database/template instantiated by the entity | typical |
+| `db/*.req` | autosave request file(s) | optional |
 | `*.pvi.device.yaml` | PVI device descriptor (UI/PV generation) | optional |
 | anything else the support yaml references | … | optional |
 | `ibek.manifest.yaml` | declares which files are vendored, and where | **yes** in this repo |
 | `README.md` | the pattern's documentation: source, entity models, files, caveats | **yes** in this repo |
 | `docs/`, `sim/`, `test/` | documentation, device simulator and tests from the DLS source release | optional |
+
+The support yaml and PVI yamls sit at the top of the folder; the database, protocol
+and autosave files sit in `db/`, as they do in a built support module under
+`/epics/support/<module>`. A generic IOC that builds a pattern in links the pattern
+folder there, which puts its templates on msi's `${SUPPORT}/*/db` include path.
 
 There is **no hard-coded proto/template/support shape**. The vendoring lock simply
 hashes a **file list**, so it already generalises to any combination of the above (or
@@ -55,15 +60,18 @@ vendored. Every pattern here carries the same manifest:
 ```yaml
 version: 1
 vendor:
-  - src: '[^/]+\.(template|proto|protocol|db|req|ibek\.support\.yaml|pvi\.device\.yaml)$'
-    dest: config
+  - src: '[^/]+\.(ibek\.support\.yaml|pvi\.device\.yaml)'
+    dest: config/
+  - src: 'db/([^/]+\.(template|db|req|proto|protocol))'
+    dest: 'config/\1'
 ```
 
-It vendors the runtime file types at the top of the folder into the instance's
-`config/`, and nothing else: `README.md`, the manifest itself and everything under
-`docs/`, `sim/` and `test/` stay here. A file that should reach the IOC must therefore
-sit at the top of the folder with one of those suffixes; a new runtime file type needs
-the regex extending in every manifest that ships one. **A pattern with no
+It vendors the support and PVI yamls at the top of the folder, and the runtime file
+types in `db/`, into the instance's flat `config/`, and nothing else: `README.md`, the
+manifest itself and everything under `docs/`, `sim/` and `test/` stay here. A file that
+should reach the IOC must therefore sit in one of those two places with one of those
+suffixes; a new runtime file type needs the regex extending in every manifest that
+ships one. **A pattern with no
 `ibek.manifest.yaml` vendors every file in its folder** — the default is one mechanism,
 not two: an implicit manifest matching everything, into `config/`. A pattern only needs
 an explicit manifest once it holds files that are not meant to be vendored, such as
@@ -91,10 +99,12 @@ worked example of the file-set:
 ```
 lakeshore340/
   lakeshore340.ibek.support.yaml   # entity_model "lakeshore340", parameters, databases:
-  lakeshore340.proto               # StreamDevice protocol
-  lakeshore340.template            # EPICS records
-  lakeshore340_settings.req        # autosave request file
-  ibek.manifest.yaml               # vendors the four files above - not vendored itself
+  lakeshore340.pvi.device.yaml     # PVI device descriptor
+  db/
+    lakeshore340.proto             # StreamDevice protocol
+    lakeshore340.template          # EPICS records
+    lakeshore340_settings.req      # autosave request file
+  ibek.manifest.yaml               # vendors the five files above - not vendored itself
   README.md                        # pattern docs - not vendored
   sim/                             # device simulator - not vendored
   test/                            # device tests - not vendored
@@ -187,9 +197,9 @@ static and deterministic, and is vendored along with the rest of the file.
 
 `ibek pattern` copies each runtime file into an IOC instance **verbatim**: it adds no
 header and rewrites nothing, and the per-file `sha256` in the instance's
-`runtime-lock.yaml` is taken over the library's bytes. So `diff -r` between an instance's
-`config/` and the pattern folder at the pinned tag shows only the files the manifest
-leaves out. The instance's provenance is the adjacent `runtime-lock.yaml`, which records
+`runtime-lock.yaml` is taken over the library's bytes. So each file in an instance's
+`config/` is identical to its namesake in the pattern folder (or its `db/`) at the
+pinned tag. The instance's provenance is the adjacent `runtime-lock.yaml`, which records
 the library, the pinned tag and every vendored file's hash.
 
 ## PVI screens
@@ -372,8 +382,8 @@ the test used to tell them apart — are listed in
    - `mydevice.ibek.support.yaml` — the `ibek` support module (module name, one or more
      `entity_models` with their parameters, and a `databases:` list referencing the
      template/DB files),
-   - the `*.proto`, `*.template`/`*.db`, and any other files that support yaml
-     references,
+   - in `db/`: the `*.proto`, `*.template`/`*.db`, `*.req`, and any other files that
+     support yaml references,
    - `ibek.manifest.yaml` — copy it from any other pattern; extend its `src` regex only
      for a runtime file type it does not list,
    - `README.md` — the pattern docs, following any other pattern's `README.md`,

@@ -6,8 +6,9 @@
 """Generate a PVI device yaml for each entity model of each pattern.
 
 StreamDevice templates carry no asyn parameters, so `pvi convert device` finds
-nothing in them. This script reads each entity model's templates directly and
-writes `<model>.pvi.device.yaml` next to them, then gives the model a `pvi:`
+nothing in them. This script reads each entity model's templates (in the
+pattern's `db/` folder) directly and writes `<model>.pvi.device.yaml` at the
+pattern root, then gives the model a `pvi:`
 block in the pattern's `*.ibek.support.yaml` so that `ibek runtime generate2`
 renders `<model>.pvi.bob` and links it from the IOC index.
 
@@ -371,7 +372,9 @@ def history_annotations(pattern: Path) -> dict[str, dict]:
             "full clone (git fetch --unshallow; in CI use actions/checkout with "
             "fetch-depth: 0), not a shallow clone or git archive."
         )
-    for f in sorted(pattern.glob("*.template")) + sorted(pattern.glob("*.db")):
+    db = pattern / "db"
+    for f in sorted(db.glob("*.template")) + sorted(db.glob("*.db")):
+        # the templates were at the pattern root at ANNOTATION_REF
         rel = f"{pattern.name}/{f.name}"
         try:
             old = subprocess.run(
@@ -1106,7 +1109,7 @@ def process_pattern(
             if not dbs:
                 results.append(Result(pattern.name, mname, "no-databases"))
                 continue
-            parser = Parser(pattern, annotations)
+            parser = Parser(pattern / "db", annotations)
             args: dict = {}
             commands: list = []
             files = [db["file"] for db in dbs]

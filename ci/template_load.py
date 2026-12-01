@@ -17,11 +17,11 @@ Two steps, so that only the second needs the IOC image:
     Expand each case with ``msi -V`` (an undefined macro is an error). Then
     start the image's IOC binary with its own ``ioc.dbd``, an asyn IP port
     (never connected) for each port the records name, ``STREAM_PROTOCOL_PATH``
-    at the pattern, and a field-less stub of each record the pattern's other
-    cases create, which protocols may redirect to. Load the database, run
-    ``iocInit``, and ``dbgf`` each PV of the template's autosave ``.req``
-    files. Any load, record-initialisation, protocol or missing-PV error fails
-    the case.
+    at the pattern's ``db/`` folder, and a field-less stub of each record the
+    pattern's other cases create, which protocols may redirect to. Load the
+    database, run ``iocInit``, and ``dbgf`` each PV of the template's autosave
+    ``.req`` files. Any load, record-initialisation, protocol or missing-PV
+    error fails the case.
 
 ci/template-load.yaml lists the templates that need more than the generic
 image, which must fail, and the known error lines of templates that load.
@@ -46,7 +46,6 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
 CONFIG_FILE = Path(__file__).with_name("template-load.yaml")
 # Support yamls standing in for modules of the generic image whose entities a
 # pattern's object parameters refer to, such as an asyn port. objects: in
@@ -217,7 +216,7 @@ def write_case(
         json.dumps(
             {
                 "pattern": pattern.name,
-                "pattern_dir": str(pattern),
+                "db_dir": str(pattern / "db"),
                 "entity": entity,
                 "template": template,
                 "req_pvs": sorted(set(pvs)),
@@ -243,9 +242,7 @@ def sim_templates(pattern: Path) -> list[Path]:
     )
 
 
-def sim_block(
-    template: Path, pattern: Path, given: dict[str, str]
-) -> tuple[str, list[str]]:
+def sim_block(template: Path, given: dict[str, str]) -> tuple[str, list[str]]:
     """A substitution block loading a sim template, every macro it needs set.
 
     Also returns the problems with it: a value given for a macro the template
@@ -276,8 +273,7 @@ def sim_block(
         seen.add(name[1])
     header = "{ " + ", ".join(f'"{c}"' for c in macros) + " }"
     row = "{ " + ", ".join(json.dumps(str(v)) for v in macros.values()) + " }"
-    path = template.relative_to(pattern).as_posix()
-    return f'file "{path}" {{\npattern\n{header}\n{row}\n}}\n', problems
+    return f'file "{template}" {{\npattern\n{header}\n{row}\n}}\n', problems
 
 
 def prepare(out: Path, names: list[str]) -> int:
@@ -311,7 +307,7 @@ def prepare(out: Path, names: list[str]) -> int:
     cases_dir.mkdir(parents=True)
     failures = 0
     reached: set[str] = set()
-    all_templates: set[str] = set()
+    all_templates: dict[str, Path] = {}
     sim_values = config.get("sim_values") or {}
     sim_seen: set[str] = set()
 
@@ -321,7 +317,9 @@ def prepare(out: Path, names: list[str]) -> int:
         cfg.mkdir(parents=True)
         files = {Path(key).name: src for src, key in vendored_files(pattern)}
         all_templates |= {
-            f"{pattern.name}/{n}" for n in files if n.endswith((".template", ".db"))
+            f"{pattern.name}/{n}": src
+            for n, src in files.items()
+            if n.endswith((".template", ".db"))
         }
         supports = sorted(
             src for n, src in files.items() if n.endswith(".ibek.support.yaml")
@@ -398,7 +396,7 @@ def prepare(out: Path, names: list[str]) -> int:
         for number, template in enumerate(sim_templates(pattern)):
             key = f"{pattern.name}/{template.relative_to(pattern).as_posix()}"
             sim_seen.add(key)
-            block, problems = sim_block(template, pattern, sim_values.get(key) or {})
+            block, problems = sim_block(template, sim_values.get(key) or {})
             for problem in problems:
                 print(f"FAIL {key}: {problem}")
             failures += len(problems)
@@ -443,8 +441,8 @@ def prepare(out: Path, names: list[str]) -> int:
 
     # templates no entity model loads directly are msi include/substitute targets
     included = set()
-    for key in all_templates:
-        text = (ROOT / key).read_text(errors="replace")
+    for key, src in all_templates.items():
+        text = src.read_text(errors="replace")
         pattern_name = key.split("/")[0]
         for target in re.findall(
             r'^\s*(?:include|substitute\s+"[^"]*"\s*;?\s*include)\s+"([^"]+)"',
@@ -452,7 +450,7 @@ def prepare(out: Path, names: list[str]) -> int:
             re.M,
         ):
             included.add(f"{pattern_name}/{target}")
-    for key in sorted(all_templates - reached - included):
+    for key in sorted(all_templates.keys() - reached - included):
         print(
             f"FAIL {key}: vendored, but no entity model loads it "
             "and no template includes it"
@@ -476,10 +474,11 @@ def prepare(out: Path, names: list[str]) -> int:
             f"{key} is not loaded by any case"
         )
     cases = len(list(cases_dir.iterdir()))
+    through_include = included & all_templates.keys() - reached
     print(
         f"prepare: {cases} cases from {len(reached)} templates, "
         f"{len(sim_seen)} of them sim/ templates "
-        f"({len(included & all_templates - reached)} more reached through msi include)"
+        f"({len(through_include)} more reached through msi include)"
     )
     return 1 if failures or stale else 0
 
@@ -549,7 +548,7 @@ def expand_case(case: Path, args: argparse.Namespace) -> list[str]:
     """msi-expand a case's substitution into ioc.db; return any msi errors."""
     meta = json.loads((case / "case.json").read_text())
     msi = subprocess.run(
-        [*args.msi, "-V", f"-I{meta['pattern_dir']}", "-S", str(case / "ioc.subst")],
+        [*args.msi, "-V", f"-I{meta['db_dir']}", "-S", str(case / "ioc.subst")],
         capture_output=True,
         text=True,
     )
@@ -584,7 +583,7 @@ def load_case(
     )
     (case / "context.db").write_text(stubs)
     lines = [
-        f'epicsEnvSet("STREAM_PROTOCOL_PATH", "{meta["pattern_dir"]}")',
+        f'epicsEnvSet("STREAM_PROTOCOL_PATH", "{meta["db_dir"]}")',
         f'dbLoadDatabase("{args.dbd}")',
         "ioc_registerRecordDeviceDriver(pdbbase)",
     ]

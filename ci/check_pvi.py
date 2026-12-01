@@ -147,7 +147,7 @@ def run(work: Path, patterns: list[Path]) -> int:
     for pattern in patterns:
         for src, key in vendored_files(pattern):
             if key.endswith((".template", ".db")):
-                folders[Path(key).name] = pattern
+                folders[Path(key).name] = src.parent
 
     failures: list[str] = []
     entities = []
