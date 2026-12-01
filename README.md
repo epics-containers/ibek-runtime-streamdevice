@@ -70,14 +70,13 @@ It vendors the support and PVI yamls at the top of the folder, and the runtime f
 types in `db/`, into the instance's flat `config/`, and nothing else: `README.md`, the
 manifest itself and everything under `docs/`, `sim/` and `test/` stay here. A file that
 should reach the IOC must therefore sit in one of those two places with one of those
-suffixes; a new runtime file type needs the regex extending in every manifest that
-ships one. **A pattern with no
-`ibek.manifest.yaml` vendors every file in its folder** — the default is one mechanism,
-not two: an implicit manifest matching everything, into `config/`. A pattern only needs
-an explicit manifest once it holds files that are not meant to be vendored, such as
-`docs/`, `sim/` or `test/` — respectively the DLS module's own documentation and test
-material, and loadable `*_sim`/`simulation_*` templates for exercising the pattern's
-records against a plain simulation IOC rather than the real device.
+suffixes; a new runtime file type needs the `db/` rule's regex extending in every
+manifest. **Every pattern needs this manifest.** Without one, ibek vendors every file in
+the folder into `config/` keeping its path, so the `db/` files would land in a nested
+`config/db/`, where the IOC does not look, along with `README.md`, `docs/`, `sim/` and
+`test/` — respectively the DLS module's own documentation and test material, and
+loadable `*_sim`/`simulation_*` templates for exercising the pattern's records against a
+plain simulation IOC rather than the real device.
 
 Each pattern's `README.md` says which DLS module and release the pattern came from,
 lists its entity models and which files are vendored, and records what a user needs to
@@ -89,7 +88,8 @@ travel into every IOC instance that uses the pattern.
 The manifest format is documented in ibek's
 [`ibek.manifest.yaml` reference](https://github.com/epics-containers/ibek/blob/main/docs/reference/pattern-manifest.md).
 It needs ibek 4.8 or later; an older ibek ignores the manifest and vendors every file in
-the folder.
+the folder with its path, so the `db/` files land in a nested `config/db/` and the IOC
+does not find them.
 
 This repo provides StreamDevice patterns for many devices, each a top-level folder
 auto-generated from the device's DLS XMLbuilder support module (`etc/builder.py` +
@@ -305,6 +305,7 @@ patterns:
     files:
       config/lakeshore340.ibek.support.yaml: sha256:…
       config/lakeshore340.proto: sha256:…
+      config/lakeshore340.pvi.device.yaml: sha256:…
       config/lakeshore340.template: sha256:…
       config/lakeshore340_settings.req: sha256:…
 ```
@@ -384,8 +385,8 @@ the test used to tell them apart — are listed in
      template/DB files),
    - in `db/`: the `*.proto`, `*.template`/`*.db`, `*.req`, and any other files that
      support yaml references,
-   - `ibek.manifest.yaml` — copy it from any other pattern; extend its `src` regex only
-     for a runtime file type it does not list,
+   - `ibek.manifest.yaml` — copy it from any other pattern; extend the `src` regex of
+     its `db/` rule only for a runtime file type it does not list,
    - `README.md` — the pattern docs, following any other pattern's `README.md`,
    - any publishable documentation, simulator or tests from the DLS source release, in
      `docs/`, `sim/` and `test/`.
