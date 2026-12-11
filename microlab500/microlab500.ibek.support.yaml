@@ -52,11 +52,11 @@ entity_models:
         description: |-
           Asyn Port for communication with device
       LEFTSYRINGEVOL:
-        type: float
+        type: int
         description: |-
           Left syringe volume (uL)
       RIGHTSYRINGEVOL:
-        type: float
+        type: int
         description: |-
           Right syringe volume (uL)
       STROKESIZE:
